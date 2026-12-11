@@ -1,0 +1,16 @@
+{
+  "name": "com.tacc.wall",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "displayName": "Tiled Display Wall",
+  "description": "Runs one Unity app across a tiled display wall: a head node and one process per tile, from a wall.json. TiledDisplayManager (from ABR_Assets) connects them; WallView gives each tile its off-axis piece of the head node's view; WallClock shares the head node's time; WallCameraNav (from CameraModel) adds fly-through controls. Needs no renderer.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Greg Abram"
+  },
+  "dependencies": {
+    "com.unity.inputsystem": "1.7.0",
+    "com.unity.nuget.newtonsoft-json": "3.2.1",
+    "com.unity.ugui": "2.0.0"
+  }
+}
