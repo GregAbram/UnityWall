@@ -10,8 +10,10 @@
 //     it: motion crossing tile boundaries shows the tiles keep up together.
 //
 // Drag turns the shapes, scroll zooms, on the head node or off a wall; with
-// -fly, WallCameraNav's controls fly the camera instead (and S/R save and
-// restore views). All motion follows WallClock, the head node's clock, so
+// -fly, WallCameraNav's controls instead: left-drag looks around, scroll flies,
+// S/R save and restore the view, right-drag turns the shapes (space: rolls).
+// The arrow keys move the white cube, which WallSync mirrors on the tiles.
+// All other motion follows WallClock, the head node's clock, so
 // tiles agree.
 using TACC.Wall;
 using UnityEngine;
@@ -27,6 +29,7 @@ public class WallDemo : MonoBehaviour
     private Camera view;
     private Transform content;              // what drag turns, shared with the tiles
     private Transform sweep;
+    private Transform core;                 // the arrow keys move it; WallSync mirrors it
     private readonly System.Collections.Generic.List<(Transform t, float radius, float speed, float phase, float height)> orbiters
         = new System.Collections.Generic.List<(Transform, float, float, float, float)>();
     private readonly System.Collections.Generic.List<(TextMesh text, string where)> labels
@@ -63,7 +66,7 @@ public class WallDemo : MonoBehaviour
         fly = Configurator.Instance.Has("-fly");
         if (fly)
         {
-            view.gameObject.AddComponent<WallCameraNav>();
+            view.gameObject.AddComponent<WallCameraNav>().content = content;
         }
 
         var wall = TiledDisplayManager.Instance;
@@ -71,7 +74,7 @@ public class WallDemo : MonoBehaviour
         {
             view.gameObject.AddComponent<WallView>().content = content;
             isTile = wall.IsTile;
-            Configurator.Instance.GetString("-hostname", out tileName);
+            tileName = wall.MyTile?.Name ?? "";
         }
     }
 
@@ -151,12 +154,14 @@ public class WallDemo : MonoBehaviour
                 orbiters.Add((go.transform, radius, speed, 2 * Mathf.PI * k / n, (ring - 1) * 1.2f));
             }
         }
-        var core = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        Destroy(core.GetComponent<Collider>());
-        core.name = "Core";
-        core.transform.SetParent(content, false);
-        core.transform.localScale = Vector3.one * 1.6f;
-        core.GetComponent<MeshRenderer>().sharedMaterial = lit;
+        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        core = cube.transform;
+        cube.AddComponent<WallSync>();
+        Destroy(cube.GetComponent<Collider>());
+        cube.name = "Core";
+        core.SetParent(content, false);
+        core.localScale = Vector3.one * 1.6f;
+        cube.GetComponent<MeshRenderer>().sharedMaterial = lit;
     }
 
     private TextMesh MakeText(string name, Vector3 position, float size, Color color, TextAnchor anchor)
@@ -208,10 +213,14 @@ public class WallDemo : MonoBehaviour
             foreach (var l in labels) l.text.text = l.where + "\n" + clock;
         }
 
-        if (!isTile && !fly)
+        if (!isTile)
         {
-            Turn();
-            Zoom();
+            MoveCore();
+            if (!fly)
+            {
+                Turn();
+                Zoom();
+            }
         }
     }
 
@@ -234,6 +243,26 @@ public class WallDemo : MonoBehaviour
         }
         dragging = pressed;
         lastPointer = position;
+    }
+
+    // Arrow keys: the white cube moves in the content's plane, two units a second.
+    private void MoveCore()
+    {
+        var step = Vector3.zero;
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        if (k == null) return;
+        if (k.leftArrowKey.isPressed) step.x -= 1;
+        if (k.rightArrowKey.isPressed) step.x += 1;
+        if (k.upArrowKey.isPressed) step.y += 1;
+        if (k.downArrowKey.isPressed) step.y -= 1;
+#else
+        if (Input.GetKey(KeyCode.LeftArrow)) step.x -= 1;
+        if (Input.GetKey(KeyCode.RightArrow)) step.x += 1;
+        if (Input.GetKey(KeyCode.UpArrow)) step.y += 1;
+        if (Input.GetKey(KeyCode.DownArrow)) step.y -= 1;
+#endif
+        core.localPosition += step * (2f * Time.deltaTime);
     }
 
     private void Zoom()
@@ -259,7 +288,8 @@ public class WallDemo : MonoBehaviour
         }
         GUI.Label(new Rect(10, 8, 900, 24),
             $"Wall demo   time {WallClock.Seconds:0.0} s   " +
-            (fly ? "drag: look   scroll: fly   S: save view   R: back to it" : "drag: turn   scroll: zoom") +
+            (fly ? "drag: look   scroll: fly   S/R: save/restore view   right-drag: turn (space: roll)"
+                 : "drag: turn   scroll: zoom") + "   arrows: move the cube" +
             (TiledDisplayManager.Instance.IsWall ? $"   Q: quit the wall ({TiledDisplayManager.Instance.NumberOfTiles()} tiles)" : ""),
             style);
     }

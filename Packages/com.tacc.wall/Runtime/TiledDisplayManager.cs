@@ -6,15 +6,19 @@
 // Configurator). Without -wallConfig the app isn't on a wall: it is its own
 // head node with no tiles.
 //
-// Each process finds itself in wall.json by its host name, or by -hostname.
-// Tiles listen on their port (1901, or "port" in their entry, so several
-// tiles can share a host); the head node connects to each, and sends tagged
-// messages down to them (MessageManager). Nothing waits on Unity's main
+// Each process finds itself in wall.json by its host name, or by -hostname,
+// and on a host with several tiles by -wallScreen N (its number among that
+// host's tiles, in file order, from 0). Tiles listen on their port (1901 up,
+// per host, or from "port" in their entry); the head node connects to each,
+// and sends tagged messages down to them (MessageManager). Nothing waits on Unity's main
 // thread (ABR's loading breaks if it does): tiles accept the head node in the
 // background, and the head node keeps trying each tile in the background,
 // sending to it once connected. Start them in any order.
 //
-// wall.json:
+// wall.json, UnityWall's own form (DisplayCluster's also works: a process
+// with a "display" and a list of "screens", each { x, y, i, j }; one Unity
+// process runs per screen, with a warning; with no "master", the head node is
+// the process that isn't a tile):
 //   { "master": { "host": "rattler", "aspect": 1.78 },
 //     "dimensions": { "numTilesWidth": 6, "numTilesHeight": 3,
 //                     "screenWidth": 3840, "screenHeight": 2160,
@@ -25,7 +29,7 @@
 // host name, to connect) and "port" are optional. With "scaling" 0, WallView
 // makes the whole wall's height match the head node camera's field of view.
 //
-// Time isn't sent: each process follows the DataManager's clock.
+// The head node's clock goes to the tiles with the view (WallView, WallClock).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -233,19 +237,33 @@ namespace TACC.Wall
             public int screenHeight;
             public int mullionHeight;
             public int mullionWidth;
-            public bool fullScreen;
             public float aspect;
             public float scaling;
         }
 
+        // One of a DisplayCluster process's screens: where it is in the
+        // process's X display (x, y) and which tile of the wall it shows (i, j).
+        [Serializable]
+        public class WallScreen
+        {
+            public int x;
+            public int y;
+            public int i;
+            public int j;
+        }
+
+        // A process: UnityWall's own (one tile: i, j) or DisplayCluster's
+        // (a display and a list of screens).
         [Serializable]
         public class Process
         {
             public string host;
             public string ip;
+            public string display;
             public int port;
             public int i;
             public int j;
+            public WallScreen[] screens;
         }
 
         [Serializable]
@@ -254,6 +272,54 @@ namespace TACC.Wall
             public Master master;
             public Dimensions dimensions;
             public Process[] processes;
+        }
+
+        // One tile: one screen of the wall, drawn by one Unity process.
+        public class Tile
+        {
+            public string host;      // the host it runs on, as in wall.json
+            public string address;   // to connect to: ip, else host
+            public string display;
+            public int screen;       // its number among this host's tiles, from 0 (-wallScreen)
+            public int port;
+            public int i, j;         // its place on the wall
+            public int x, y;         // its window's place in the display
+            public int sharing;      // how many screens its wall.json process has
+
+            public string Name => screen == 0 && sharing <= 1 ? host : $"{host} screen {screen}";
+        }
+
+        // Every tile in wall.json, in file order. A process with several
+        // screens (DisplayCluster's format) becomes several tiles, numbered
+        // per host; ports count up per host from 1901, or from a process's
+        // "port".
+        public static List<Tile> TilesOf(Wall wall)
+        {
+            var tiles = new List<Tile>();
+            var perHost = new Dictionary<string, int>();
+            foreach (var p in wall.processes)
+            {
+                var screens = p.screens != null && p.screens.Length > 0
+                    ? p.screens
+                    : new[] { new WallScreen { i = p.i, j = p.j } };
+                perHost.TryGetValue(p.host ?? "", out var n);
+                for (var k = 0; k < screens.Length; k++)
+                {
+                    var sc = screens[k];
+                    tiles.Add(new Tile
+                    {
+                        host = p.host,
+                        address = string.IsNullOrEmpty(p.ip) ? p.host : p.ip,
+                        display = p.display,
+                        screen = n + k,
+                        port = p.port > 0 ? p.port + k : DefaultPort + n + k,
+                        i = sc.i, j = sc.j, x = sc.x, y = sc.y,
+                        sharing = screens.Length,
+                    });
+                }
+                perHost[p.host ?? ""] = n + screens.Length;
+            }
+            return tiles;
         }
 
         private static TiledDisplayManager instance;
@@ -265,6 +331,9 @@ namespace TACC.Wall
         public bool IsWall { get; private set; }
         public bool IsMaster { get; private set; } = true;
         public bool IsTile => IsWall && !IsMaster;
+
+        // This process's tile, on a tile; null on the head node or off a wall.
+        public Tile MyTile { get; private set; }
 
         private int numberOfTiles;
         private float left = -0.5f, right = 0.5f, bottom = -0.5f, top = 0.5f;
@@ -316,9 +385,9 @@ namespace TACC.Wall
                 Debug.LogWarning($"[Wall] can't read {wallFile}: {e.Message}");
                 return;
             }
-            if (wall?.master == null || wall.dimensions == null || wall.processes == null)
+            if (wall?.dimensions == null || wall.processes == null || wall.processes.Length == 0)
             {
-                Debug.LogWarning($"[Wall] {wallFile} needs master, dimensions and processes");
+                Debug.LogWarning($"[Wall] {wallFile} needs dimensions and processes");
                 return;
             }
 
@@ -326,15 +395,37 @@ namespace TACC.Wall
             {
                 me = SystemInfo.deviceName.Split('.')[0];
             }
+            var myScreen = cfg.GetString("-wallScreen", out var sn) && int.TryParse(sn, out var n) ? n : 0;
+
+            var tiles = TilesOf(wall);
+            numberOfTiles = tiles.Count;
+            var hasMaster = !string.IsNullOrEmpty(wall.master?.host);
+            MyTile = tiles.Find(t => t.host == me && t.screen == myScreen);
+            if (hasMaster && me == wall.master.host)
+            {
+                MyTile = null;
+            }
+            else if (MyTile == null)
+            {
+                if (hasMaster)
+                {
+                    Debug.LogWarning($"[Wall] {wallFile} has no tile or head node named {me}" +
+                                     (myScreen > 0 ? $" screen {myScreen}" : "") + ": not on a wall");
+                    return;
+                }
+                // DisplayCluster's files name no head node: it is the process
+                // that isn't a tile.
+                cfg.Log($"{me} isn't a tile in {wallFile}: acting as the head node");
+            }
             IsWall = true;
-            IsMaster = me == wall.master.host;
+            IsMaster = MyTile == null;
             // Every process keeps running when its window isn't focused: only
             // one window on a machine can have focus.
             Application.runInBackground = true;
-            numberOfTiles = wall.processes.Length;
 
             var dims = wall.dimensions;
-            var aspect = dims.aspect > 0 ? dims.aspect : 1f;
+            var aspect = dims.aspect > 0 ? dims.aspect
+                : dims.screenWidth > 0 && dims.screenHeight > 0 ? (float)dims.screenWidth / dims.screenHeight : 1f;
             wallScaling = dims.scaling;
             float ntw = Math.Max(1, dims.numTilesWidth);
             float nth = Math.Max(1, dims.numTilesHeight);
@@ -346,54 +437,65 @@ namespace TACC.Wall
             wallWidth = wallW;
             wallHeight = nth + (nth - 1) * gapH;
 
-            Process mine = null;
-            foreach (var p in wall.processes)
-            {
-                if (p.port == 0)
-                {
-                    p.port = DefaultPort;
-                }
-                if (p.host == me)
-                {
-                    mine = p;
-                }
-            }
-
             if (IsMaster)
             {
-                var a = wall.master.aspect > 0 ? wall.master.aspect : aspect;
+                WarnSplit(tiles, null);
+                var a = wall.master != null && wall.master.aspect > 0 ? wall.master.aspect : aspect;
                 left = -a / 2;
                 right = a / 2;
                 cfg.Log($"head node of {numberOfTiles} tiles ({wallFile})");
                 messageManager = new MessageManager(DefaultPort);
-                foreach (var p in wall.processes)
+                foreach (var t in tiles)
                 {
-                    var host = string.IsNullOrEmpty(p.ip) ? p.host : p.ip;
-                    messageManager.AddRecipient(host, p.port);
-                    cfg.Log($"tile {p.host} at {host}:{p.port}");
+                    messageManager.AddRecipient(t.address, t.port);
+                    cfg.Log($"tile {t.Name} ({t.i}, {t.j}) at {t.address}:{t.port}");
                 }
-            }
-            else if (mine == null)
-            {
-                Debug.LogWarning($"[Wall] {wallFile} has no tile or head node named {me}: not on a wall");
-                IsWall = false;
-                IsMaster = true;
-                return;
             }
             else
             {
-                left = -wallW / 2 + mine.i * (aspect + gapW);
+                WarnSplit(tiles, MyTile);
+                left = -wallW / 2 + MyTile.i * (aspect + gapW);
                 right = left + aspect;
-                top = wallHeight / 2 - mine.j * (1 + gapH);
+                top = wallHeight / 2 - MyTile.j * (1 + gapH);
                 bottom = top - 1;
-                cfg.Log($"tile {me} ({mine.i}, {mine.j}), listening for the head node on port {mine.port}");
-                messageManager = new MessageManager(mine.port);
+                cfg.Log($"tile {MyTile.Name} ({MyTile.i}, {MyTile.j}), listening for the head node on port {MyTile.port}");
+                messageManager = new MessageManager(MyTile.port);
                 messageManager.StartServer();
             }
 
             var driver = new GameObject("TiledDisplayDriver");
             UnityEngine.Object.DontDestroyOnLoad(driver);
             driver.AddComponent<TiledDisplayDriver>();
+        }
+
+        // A DisplayCluster process with several screens runs here as one Unity
+        // process per screen; say so, loudly. The head node warns about every
+        // such process, a tile about its own.
+        private static void WarnSplit(List<Tile> tiles, Tile mine)
+        {
+            foreach (var group in SplitProcesses(tiles))
+            {
+                var first = group[0];
+                if (mine != null && !group.Contains(mine)) continue;
+                var names = string.Join(", ", group.ConvertAll(t => $"screen {t.screen}"));
+                Debug.LogWarning($"[Wall] WARNING: wall.json gives {first.host} {group.Count} screens in one process" +
+                                 (string.IsNullOrEmpty(first.display) ? "" : $" (display {first.display})") + ".");
+                Debug.LogWarning($"[Wall] WARNING: UnityWall runs one process per screen instead: {first.host} {names},");
+                Debug.LogWarning("[Wall] WARNING: each in its own window at that screen's x, y. Start one process for each, with -wallScreen N.");
+            }
+        }
+
+        // The tiles of each wall.json process that has several screens.
+        private static List<List<Tile>> SplitProcesses(List<Tile> tiles)
+        {
+            var groups = new List<List<Tile>>();
+            for (var k = 0; k < tiles.Count;)
+            {
+                var n = Math.Max(1, tiles[k].sharing);
+                if (n > 1) groups.Add(tiles.GetRange(k, n));
+                k += n;
+            }
+            return groups;
         }
 
         // Once a frame, from TiledDisplayDriver. Q on the head node quits the

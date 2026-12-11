@@ -9,7 +9,9 @@ head node's view.
 - `WallView`: on the camera; shares the head node's view, content pose and
   clock with the tiles.
 - `WallClock`: the head node's time, the same on every process.
-- `WallCameraNav`: optional fly-through controls (from CameraModel).
+- `WallCameraNav`: optional mouse controls: fly the camera (from CameraModel),
+  turn the content (from WorldRotation).
+- `WallSync`: optional; mirrors any object's transform on the tiles.
 - `Configurator`: the command line and `svis.json`.
 
 Needs no renderer. See the repository's [README](../../README.md) for

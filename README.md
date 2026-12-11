@@ -12,14 +12,15 @@ It needs no particular renderer or data source. The ABR and PVLink apps in
 [GregAbram/DataManager](https://github.com/GregAbram/DataManager) use it (see
 its `WALL.md`), and so does the demo here, which uses nothing else.
 
-Adapted from ABR_Assets' `TiledDisplayManager` and `CameraModel`.
+Adapted from ABR_Assets' `TiledDisplayManager`, `CameraModel` and
+`WorldRotation`.
 
 | Folder | What |
 | --- | --- |
 | `Packages/com.tacc.wall` | The Unity package |
 | `WallDemo` | A Unity project with no data: a calibration grid and moving shapes, for setting up and checking a wall |
 | `runtime` | An Apptainer runtime for Unity 6 players on Rocky/RHEL 9 |
-| `scripts` | Start a whole wall on one Linux machine, for testing |
+| `scripts` | Start and stop a wall (`start-wall.sh`, `stop-wall.sh`), and a whole wall on one Linux machine, for testing |
 
 ## The package
 
@@ -28,7 +29,8 @@ Adapted from ABR_Assets' `TiledDisplayManager` and `CameraModel`.
 | `TiledDisplayManager` | Reads `wall.json`, finds this process in it, and connects the head node to every tile (TCP, tagged messages down to the tiles). Connecting happens in the background, so processes start in any order. **Q** on the head node quits the whole wall |
 | `WallView` | On the camera. The head node sends its camera pose, field of view, content pose and clock every frame; each tile applies them and draws its piece. Tiles cull with the whole wall's view |
 | `WallClock` | `WallClock.Seconds`: the head node's time, the same on every process. Animate by it and every tile shows the same moment |
-| `WallCameraNav` | Optional, on the camera: fly-through controls from CameraModel. Drag turns the view about the camera, scroll flies forward and back, **S** saves the view and **R** returns to it |
+| `WallCameraNav` | Optional, on the camera: mouse controls from CameraModel and WorldRotation. Drag turns the view about the camera, scroll flies forward and back, **S** saves the view and **R** returns to it; right-drag turns the content, and with space held rolls it about the view axis |
+| `WallSync` | Optional, on any object: mirrors its local position, rotation and scale from the head node to the tiles (from WorldRotation's broadcast). Sends when it changes, and every second for tiles that connect late |
 | `Configurator` | Reads the command line and an optional `svis.json` in the config folder; the command line wins |
 
 ### Using it in an app
@@ -58,9 +60,22 @@ if (wall.IsTile)
 
 Animate with `WallClock.Seconds` instead of `Time.time`, unless your app
 follows another clock shared by every process (as the DataManager apps do).
-Add `WallCameraNav` to the camera for fly-through controls. Every process keeps
-running when its window isn't focused (`Application.runInBackground`), which a
-wall needs; set **Run In Background** in the player settings as well.
+Add `WallCameraNav` to the camera for fly-through controls, and `WallSync` to
+anything else the head node moves.
+
+To send anything else from the head node to the tiles, use the same tagged
+messages the package uses. Each tag keeps only its newest message, so send
+state ("the current value of X"), not a queue of events:
+
+```csharp
+var messages = TiledDisplayManager.Instance.messageManager;
+if (wall.IsMaster) messages.SendMessage("my tag", bytes);   // to every tile
+else { var bytes = messages.GetMessage("my tag"); /* null if none since last time */ }
+```
+
+Every process keeps running when its window isn't focused
+(`Application.runInBackground`), which a wall needs; set **Run In Background**
+in the player settings as well.
 
 ## wall.json
 
@@ -91,6 +106,31 @@ Every process reads the same file:
 - `scaling`: with 0, the whole wall's height matches the head node camera's
   field of view, so the wall shows what the head node shows. Any other value
   sets the wall's size directly, as the older wall app did.
+- A tile's `aspect` defaults to `screenWidth / screenHeight`.
+
+### DisplayCluster's wall.json
+
+UnityWall also reads DisplayCluster's file as it is, so a wall can keep one
+file for both. There, each process has a `display` and a list of `screens`,
+each `{ "x", "y", "i", "j" }`: the screen's place in that display, and its
+tile on the wall. The file names no head node: the head node is the process
+that isn't a tile (or the `master`, if one is added).
+
+DisplayCluster can draw several screens in one process. A Unity process draws
+one window, so **UnityWall runs one process per screen instead, and says so**:
+the start script prints, and every affected process logs,
+
+```
+WARNING: wall.json gives node1 2 screens in one process (display :0).
+WARNING: UnityWall runs one process per screen instead: node1 screen 0, screen 1,
+WARNING: each in its own window at that screen's x, y.
+```
+
+Each such process is told its screen with `-wallScreen N`, N counting that
+host's screens in file order from 0, and gets its own port (1901, 1902, … per
+host). `start-wall.sh` does all of this. Rattler's and Stallion's current
+DisplayCluster files both have one screen per process (Stallion runs two
+processes per node, on separate X screens), so nothing is split there.
 
 ## Starting a wall
 
@@ -106,9 +146,11 @@ apptainer exec --nv unity-runtime.sif ./WallDemo.x86_64 \
 | --- | --- |
 | `-wallConfig` | The wall file: a full path, or a name in the config folder (`-ABRConfig`, else `$ABRConfig`, else your home folder). Without it, the app runs as an ordinary single window |
 | `-hostname` | This process's name in `wall.json`. Defaults to the machine's host name; set it when names differ, or when one machine runs several processes |
+| `-wallScreen N` | Which of this host's tiles this process is, counting from 0 in file order, when a host has several |
 | `-logFile` | Unity's log, where the wall's messages start with `[Wall]` |
 | `-cameraCache NAME` | With `WallCameraNav`: keep every view in `NAME` (in the config folder) and start at the last |
-| `-mouseRotationSensitivity`, `-mouseMovementSensitivity` | With `WallCameraNav`: degrees per pixel dragged (0.1), distance per scroll step (2) |
+| `-worldCache NAME` | With `WallCameraNav`: the same for the content's pose |
+| `-mouseRotationSensitivity`, `-mouseMovementSensitivity`, `-worldRotationSensitivity` | With `WallCameraNav`: the view's degrees per pixel dragged (0.1), distance per scroll step (2), the content's degrees per pixel dragged (0.3) |
 
 Each tile node's display:
 
@@ -117,24 +159,29 @@ Each tile node's display:
   driver and GNOME's compositor draw about one frame a second. Turn blanking
   off: `xset s off -dpms`.
 
-As with the older wall app's `start-wall.py`, a short script can start the
-tiles over ssh, then the head node. A sketch, reading an optional `"display"`
-from each tile's entry (`:0` if none):
+`scripts/start-wall.sh` does this from `wall.json`, like the older wall app's
+`start-wall.py`. It starts each tile on its host over ssh, as a borderless
+window the size of one screen, moves it to that screen's `x`, `y` on its
+`display`, then starts the head node on the machine it runs on.
+`stop-wall.sh` stops them all, like `kill-wall.py`:
 
 ```bash
-python3 -c 'import json
-for p in json.load(open("wall.json"))["processes"]:
-    print(p["host"], p.get("display", ":0"))' |
-while read host display; do
-  ssh -n "$host" "cd $PWD && DISPLAY=$display nohup apptainer exec --nv unity-runtime.sif \
-      ./WallDemo.x86_64 -wallConfig $PWD/wall.json -hostname $host \
-      -screen-fullscreen 1 -logFile $PWD/$host.log > /dev/null 2>&1 &"
-done
-DISPLAY=:0 apptainer exec --nv unity-runtime.sif ./WallDemo.x86_64 \
-  -wallConfig "$PWD/wall.json" -hostname rattler -logFile rattler.log
+scripts/start-wall.sh /path/to/WallDemo.x86_64 /path/to/wall.json
 ```
 
-This hasn't been run on Rattler or Stallion yet.
+```bash
+scripts/stop-wall.sh /path/to/wall.json
+```
+
+It expects the same paths on every node (a shared home folder) and ssh to
+each without a password. `RUNTIME` is the Apptainer image (default:
+`unity-runtime.sif` beside the script); `WALL_ARGS` adds options to every
+process, `HEAD_ARGS` to the head node; `HEAD_DISPLAY` and `LOG_DIR` set the
+head node's display and where the logs go (beside `wall.json`).
+`scripts/walltiles.py wall.json` lists the tiles a file gives, one per line,
+without starting anything.
+
+These scripts haven't been run on Rattler or Stallion yet.
 
 ## The demo
 
@@ -151,7 +198,8 @@ Windows or Mac. Copy all of `Builds/Linux`.
 - **A bar sweeps** across the grid, and rings of shapes orbit in front of it:
   motion that crosses tile boundaries.
 - **Controls** on the head node: drag to turn the shapes, scroll to zoom, Q to
-  quit the wall. With `-fly`, `WallCameraNav`'s controls instead. Each tile
+  quit the wall. With `-fly`, `WallCameraNav`'s controls instead. The arrow
+  keys move the white cube, which `WallSync` mirrors on the tiles. Each tile
   shows its name in its corner.
 
 ## On Rocky or RHEL 9
