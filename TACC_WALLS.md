@@ -4,11 +4,20 @@ How to take a Unity app that uses `com.tacc.wall` from your desktop to TACC's
 display walls. The [README](README.md) explains the package, `wall.json` and
 the scripts; this page is the procedure for these two walls.
 
-**Status (2026-12-11):** run on Rattler: the wall demo across all 18 tiles,
-from DisplayCluster's live wall file, with the head node on a VNC desktop on
-`rattler`; the grid ran unbroken across every mullion and all tiles kept the
-same time. Not yet run on Stallion: its facts below come from DisplayCluster's
-configuration and are marked unverified.
+**Status (2026-12-11):** run on Rattler, across all 18 tiles, from
+DisplayCluster's live wall file, with the head node on a VNC desktop on
+`rattler`:
+
+- the wall demo: the grid ran unbroken across every mullion, and all tiles
+  kept the same time;
+- DataManager's ABR and PVLink examples, with a `dm` on `rattler`
+  (`WALL_ARGS="-dm rattler"`): every tile loaded its data, all 18 ABR
+  processes starting at once and sharing one media folder, and the surface
+  ran seamlessly across the mullion between the tiles it spanned.
+
+Each run was checked from `ffmpeg` screenshots of every tile, stitched by the
+tiles' places in the wall file. Not yet run on Stallion: its facts below come
+from DisplayCluster's configuration and are marked unverified.
 
 ## 1. Build the app
 

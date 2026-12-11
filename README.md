@@ -184,7 +184,8 @@ head node's display and where the logs go (`scripts/logs`).
 `scripts/walltiles.py wall.json` lists the tiles a file gives, one per line,
 without starting anything.
 
-These scripts haven't been run on Rattler or Stallion yet.
+These scripts have run on Rattler (see [TACC_WALLS.md](TACC_WALLS.md)), not
+yet on Stallion.
 
 ## The demo
 
@@ -259,7 +260,9 @@ Things to know:
 Tested on rattler-dev (Rocky 9.2, GTX 980 Ti), 2026-12-11: the demo with 3 × 3
 tiles over VNC; ABR and PVLink with two tiles, on the GPU display and over VNC;
 ABR with 5 × 5 tiles on the GPU display. The tiles started together, showed
-seamless pieces, turned with the head node and kept the same time.
+seamless pieces, turned with the head node and kept the same time. The demo,
+ABR and PVLink have also run across Rattler's 18 tiles (see
+[TACC_WALLS.md](TACC_WALLS.md)).
 
 ## If something goes wrong
 
@@ -291,4 +294,5 @@ A screen is in power saving: `xset s off -dpms`, then wake it with
 - **Frame swap sync.** Tiles show the same time and view, but each swaps its
   picture on its own; across a wall a frame can differ by one between tiles
   during fast motion. Synchronized swapping is a separate MPI-based component.
-- Running on Rattler or Stallion itself: not tried yet.
+- Running on Stallion: not tried yet. Rattler works (see
+  [TACC_WALLS.md](TACC_WALLS.md)).
