@@ -15,6 +15,9 @@ its `WALL.md`), and so does the demo here, which uses nothing else.
 Adapted from ABR_Assets' `TiledDisplayManager`, `CameraModel` and
 `WorldRotation`.
 
+To build an app and install it on TACC's Rattler or Stallion, see
+[TACC_WALLS.md](TACC_WALLS.md).
+
 | Folder | What |
 | --- | --- |
 | `Packages/com.tacc.wall` | The Unity package |
@@ -177,7 +180,8 @@ It expects the same paths on every node (a shared home folder) and ssh to
 each without a password. `RUNTIME` is the Apptainer image (default:
 `unity-runtime.sif` beside the script); `WALL_ARGS` adds options to every
 process, `HEAD_ARGS` to the head node; `HEAD_DISPLAY` and `LOG_DIR` set the
-head node's display and where the logs go (beside `wall.json`).
+head node's display and where the logs go (beside `wall.json`, or
+`scripts/logs` if that folder isn't writable).
 `scripts/walltiles.py wall.json` lists the tiles a file gives, one per line,
 without starting anything.
 

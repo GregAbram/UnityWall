@@ -15,7 +15,8 @@
 #   WALL_ARGS      more options for every process
 #   HEAD_ARGS      more options for the head node only (for example its window size)
 #   HEAD_DISPLAY   the head node's display (default: $DISPLAY, else :0)
-#   LOG_DIR        where the logs go (default: beside WALL_JSON)
+#   LOG_DIR        where the logs go (default: beside WALL_JSON, else logs/ beside
+#                  this script when that folder isn't writable, as DisplayCluster's isn't)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 2 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 1; }
@@ -23,7 +24,11 @@ player=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 wall=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 [ -x "$player" ] || chmod +x "$player"
 RUNTIME=${RUNTIME-$( [ -f "$here/unity-runtime.sif" ] && echo "$here/unity-runtime.sif")}
-LOG_DIR=${LOG_DIR:-$(dirname "$wall")}
+if [ -z "$LOG_DIR" ]; then
+  LOG_DIR=$(dirname "$wall")
+  [ -w "$LOG_DIR" ] || LOG_DIR=$here/logs
+fi
+mkdir -p "$LOG_DIR"
 run=""; [ -n "$RUNTIME" ] && run="apptainer exec --nv $RUNTIME"
 # An X authority file outside the home folder (a VNC session's) must be seen inside.
 case "$XAUTHORITY" in ""|"$HOME"/*) ;; *) [ -n "$RUNTIME" ] && run="apptainer exec --nv -B $(dirname "$XAUTHORITY") $RUNTIME" ;; esac
