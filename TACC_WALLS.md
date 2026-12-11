@@ -4,10 +4,11 @@ How to take a Unity app that uses `com.tacc.wall` from your desktop to TACC's
 display walls. The [README](README.md) explains the package, `wall.json` and
 the scripts; this page is the procedure for these two walls.
 
-**Status (2026-12-11):** the procedure has been tested end to end on
-rattler-dev, a single machine. It hasn't been run on Rattler or Stallion yet;
-the facts about Rattler below were checked on the machines, the facts about
-Stallion come from DisplayCluster's configuration and are marked unverified.
+**Status (2026-12-11):** run on Rattler: the wall demo across all 18 tiles,
+from DisplayCluster's live wall file, with the head node on a VNC desktop on
+`rattler`; the grid ran unbroken across every mullion and all tiles kept the
+same time. Not yet run on Stallion: its facts below come from DisplayCluster's
+configuration and are marked unverified.
 
 ## 1. Build the app
 
@@ -42,9 +43,9 @@ positions are right.
 
 | | Rattler | Stallion (unverified) |
 | --- | --- | --- |
-| Head node | `rattler` | `stallion-manager`, from its DisplayCluster setup |
+| Head node | `rattler`. Its own screen is `vislab`'s desktop, `:2`; it has no `:0`. Use a VNC desktop for the head node (step 4.1) | `stallion-manager`, from its DisplayCluster setup |
 | Tiles | 18: 6 × 3 screens of 3840 × 2160, 45-pixel mullions | 18: 6 × 3 screens of 7680 × 4320, no mullions |
-| Tile nodes | `r01`–`r18`, one screen each on `:0` | `nso-stallion01`…, two screens each, on separate X screens (`:0` and `:0.1`): two processes per node |
+| Tile nodes | `r01`–`r18`, one screen each on `:0`, which any local account may draw on (no access control). They have no X tools (`xdpyinfo`, `xset`, `xwininfo`), but have `ffmpeg` | `nso-stallion01`…, two screens each, on separate X screens (`:0` and `:0.1`): two processes per node |
 | OS | Rocky Linux 9.7 (head), 9.5 (tiles): glibc 2.34, so players run through the runtime image | Probably Rocky 9 as well |
 | GPU | GTX 980 Ti, NVIDIA driver 570 | |
 | Home folder | Shared: the tiles mount `rattler:/home` | |
@@ -74,55 +75,70 @@ at the same path.
 3. **The scripts**, once: copy this repository's `scripts` folder to
    `rattler:walls/scripts/`.
 4. **The wall file.** Use DisplayCluster's live one directly; UnityWall reads
-   its format. Check what it gives, without starting anything:
-
-   ```bash
-   ~/walls/scripts/walltiles.py /home/vislab/DisplayCluster/configuration.json
-   ```
-
-   It lists 18 tiles, `r01`–`r18`, each on `:0` and port 1901, from `r07` at
-   the top left. (The head node is the machine you start from, which isn't in
-   the list.)
-
-## 4. Run on Rattler
+   its format. Check what it gives, without## 4. Run on Rattler
 
 The wall is shared: agree a time with whoever runs it, since DisplayCluster
-has to stop while your app runs.
+has to stop while your app runs. Your own account is enough: the tile nodes'
+screens take any local user. (On the tile nodes `xdpyinfo` isn't installed,
+so it can't tell you whether a display opens; it fails either way.)
 
-1. **Stop DisplayCluster** the usual way (as `vislab`). Its windows cover the
+1. **A desktop for the head node.** `rattler` has no `:0`, and its monitor's
+   desktop (`:2`) belongs to `vislab`. Start a VNC desktop for yourself, kept
+   off the network, with Xfce (GNOME won't start a second session for an
+   account already logged in to GNOME). In `~/.vnc/config`:
+
+   ```
+   session=xfce
+   geometry=1920x1280
+   localhost
+   alwaysshared
+   ```
+
+   Then `vncserver` (or root's `systemctl enable --now vncserver@:N` with
+   `:N=you` in `/etc/tigervnc/vncserver.users`). It says which display it
+   got, `:N`; connect from your desktop through a tunnel, with a VNC viewer
+   on `localhost:590N`:
+
+   ```bash
+   ssh -N -L 590N:localhost:590N rattler.tacc.utexas.edu
+   ```
+
+2. **Stop DisplayCluster** the usual way (as `vislab`). Its windows cover the
    screens, and its processes use the GPUs.
-2. **Screen access.** The tile nodes' X servers let `vislab` draw, not other
-   accounts: as `gda`, `DISPLAY=:0` on `r01` is refused. Either run the wall
-   app as `vislab`, or have `vislab` allow your account on every node and on
-   the head node, before you start:
-
-   ```bash
-   for n in rattler r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18; do
-     ssh $n 'DISPLAY=:0 xhost +si:localuser:gda'
-   done
-   ```
-
-3. **Screens awake.** A monitor in power saving drops a player to about one
-   frame a second:
-
-   ```bash
-   for n in r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18; do
-     ssh $n 'DISPLAY=:0 xset s off -dpms; DISPLAY=:0 xset dpms force on'
-   done
-   ```
-
-4. **Start**, from `rattler`:
+3. **Start**, from `rattler`, with the head node on your VNC desktop:
 
    ```bash
    cd ~/walls/scripts
-   HEAD_DISPLAY=:0 ./start-wall.sh ~/walls/myapp/MyApp.x86_64 /home/vislab/DisplayCluster/configuration.json
+   HEAD_DISPLAY=:N ./start-wall.sh ~/walls/myapp/MyApp.x86_64 /home/vislab/DisplayCluster/configuration.json
    ```
 
-   It starts a borderless 3840 × 2160 window on each tile node, places it, and
-   starts the head node on `rattler`'s own display. DisplayCluster's folder
-   isn't writable by other accounts, so the logs go to `~/walls/scripts/logs/`:
+   Each tile starts fullscreen on its node's `:0`; the head node opens on
+   your VNC desktop, where you drive it. Logs go to `~/walls/scripts/logs/`:
    `wall-<node>-0.log` for each tile and `wall-head.log`.
-5. **Check:** the demo's grid should run straight across every mullion, and
+4. **Check.** `wall-head.log` should list 18 `connected to tile` lines, and
+   each tile's log `head node connected`. To see the wall without standing at
+   it, capture a tile's screen with `ffmpeg`:
+
+   ```bash
+   ssh -n r05 'ffmpeg -loglevel error -y -f x11grab -video_size 3840x2160 -i :0 -frames:v 1 -vf scale=480:-1 ~/walls/r05.png'
+   ```
+
+   With the demo, the grid should run straight across every mullion, and all
+   the clocks should agree.
+5. **Stop**, then restart DisplayCluster as usual:
+
+   ```bash
+   ./stop-wall.sh /home/vislab/DisplayCluster/configuration.json
+   ```
+
+   **Q** on the head node also quits the whole wall.
+
+The screens stayed awake through the first run. If a tile drops to about one
+frame a second, its monitor has gone to power saving; the tile nodes have no
+`xset` to wake it, so restart DisplayCluster's usual way of waking them, or
+ask an administrator.
+
+and
    each tile's corner names its node. The head node's log lists every tile it
    connected to.
 6. **Stop**, then restart DisplayCluster as usual:
@@ -141,7 +157,7 @@ Build Linux**). Every process must follow one DataManager: run a `dm` on
 
 ```bash
 ~/walls/dm --store ~/walls/store &
-WALL_ARGS="-dm rattler" HEAD_DISPLAY=:0 ./start-wall.sh ~/walls/abr/ABRExample.x86_64 /home/vislab/DisplayCluster/configuration.json
+WALL_ARGS="-dm rattler" HEAD_DISPLAY=:N ./start-wall.sh ~/walls/abr/ABRExample.x86_64 /home/vislab/DisplayCluster/configuration.json
 ```
 
 `scripts/build-linux.sh` in the DataManager repository builds `dm` for Rocky 9.
@@ -170,13 +186,16 @@ the first run:
 
 Besides the README's list:
 
-**`gda can't open display :0`, or tiles exit at once with an X error.**
-Your account may not draw on that node's screen: see step 4.2.
+**The head node won't open its window: `Invalid MIT-MAGIC-COOKIE-1 key`.**
+Its display belongs to another account (`rattler`'s `:2` is `vislab`'s). Use
+your own VNC desktop (step 4.1).
 
 **Some tiles show DisplayCluster's content.**
 DisplayCluster is still running on those nodes: stop it first.
 
-**A tile window sits at the wrong place or size.**
-`placewin.sh` couldn't find it within two minutes (look for `placewin: no
-window` in the tile node's output), or the X screen is larger than one tile.
-Check the node's `x`, `y` in the wall file with `walltiles.py`.
+**A VNC desktop starts and is gone at once.**
+Its log (`~/.vnc/*.log`) says the session couldn't start: use `session=xfce`.
+
+**The VNC viewer's connection is refused.**
+With `localhost` in the config, the desktop is only reachable through the
+ssh tunnel (step 4.1).

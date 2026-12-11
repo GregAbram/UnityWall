@@ -180,8 +180,7 @@ It expects the same paths on every node (a shared home folder) and ssh to
 each without a password. `RUNTIME` is the Apptainer image (default:
 `unity-runtime.sif` beside the script); `WALL_ARGS` adds options to every
 process, `HEAD_ARGS` to the head node; `HEAD_DISPLAY` and `LOG_DIR` set the
-head node's display and where the logs go (beside `wall.json`, or
-`scripts/logs` if that folder isn't writable).
+head node's display and where the logs go (`scripts/logs`).
 `scripts/walltiles.py wall.json` lists the tiles a file gives, one per line,
 without starting anything.
 
