@@ -15,8 +15,10 @@ its `WALL.md`), and so does the demo here, which uses nothing else.
 Adapted from ABR_Assets' `TiledDisplayManager`, `CameraModel` and
 `WorldRotation`.
 
-To build an app and install it on TACC's Rattler or Stallion, see
-[TACC_WALLS.md](TACC_WALLS.md).
+**To put your own Unity app on a wall, start with
+[QUICKSTART.md](QUICKSTART.md)**: add the package, Tools > Wall > Prepare
+Scene, try a wall on your desktop, build for Linux. To install and run it on
+TACC's Rattler or Stallion, see [TACC_WALLS.md](TACC_WALLS.md).
 
 | Folder | What |
 | --- | --- |
@@ -38,7 +40,9 @@ To build an app and install it on TACC's Rattler or Stallion, see
 
 ### Using it in an app
 
-Add it to the project's `Packages/manifest.json`:
+[QUICKSTART.md](QUICKSTART.md) does this from the Editor, mostly without code;
+the **Tools > Wall** menu prepares the scene and builds the players. By hand,
+add it to the project's `Packages/manifest.json`:
 
 ```json
 "com.tacc.wall": "https://github.com/GregAbram/UnityWall.git?path=/Packages/com.tacc.wall"

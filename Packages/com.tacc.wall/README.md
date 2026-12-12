@@ -13,6 +13,9 @@ head node's view.
   turn the content (from WorldRotation).
 - `WallSync`: optional; mirrors any object's transform on the tiles.
 - `Configurator`: the command line and `svis.json`.
+- **Tools > Wall** (Editor): Prepare Scene, Build Linux, Build This Desktop,
+  Write Test wall.json.
 
-Needs no renderer. See the repository's [README](../../README.md) for
+Needs no renderer. To put an app on a wall, see the repository's
+[QUICKSTART.md](../../QUICKSTART.md); the [README](../../README.md) covers
 `wall.json`, starting a wall, and the demo.

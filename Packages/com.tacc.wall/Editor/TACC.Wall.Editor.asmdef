@@ -1,0 +1,18 @@
+{
+    "name": "TACC.Wall.Editor",
+    "rootNamespace": "TACC.Wall.Editor",
+    "references": [
+        "TACC.Wall.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
